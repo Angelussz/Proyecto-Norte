@@ -1,27 +1,18 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { verifyToken, SESSION_COOKIE_NAME } from "@/lib/session";
+import { prisma } from "@/lib/prisma";
 import type { SessionUser } from "@/features/auth/types/auth.interface";
 
 /**
  * GET /api/auth/me
  *
- * El frontend llama a este endpoint (via React Query) para saber si el usuario
- * tiene sesión activa. Como la cookie es HTTP-only, el JS del browser no puede
- * leerla directamente; este endpoint hace el puente seguro.
- *
- * Respuestas:
- *  200 { user: SessionUser }  → hay sesión válida
- *  200 { user: null }         → no hay sesión (o el token expiró)
- *
- * ¿Por qué 200 en ambos casos?
- *   "No autenticado" no es un error de la aplicación; es un estado normal.
- *   Devolver 401 haría que React Query lo tratara como error y reintentara.
+ * Devuelve la sesión únicamente si el JWT es válido
+ * y la cuenta continúa habilitada en PostgreSQL.
  */
 export async function GET(req: NextRequest) {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
 
-  // Sin cookie → sin sesión
   if (!token) {
     return NextResponse.json(
       { user: null },
@@ -32,26 +23,11 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  let payload;
+
   try {
-    const payload = await verifyToken(token);
-
-    const user: SessionUser = {
-      id: payload.sub,
-      email: payload.email,
-      name: payload.name,
-      picture: payload.picture,
-      role: payload.role,
-    };
-
-    return NextResponse.json(
-      { user },
-      {
-        status: 200,
-        headers: { "Cache-Control": "no-store" },
-      },
-    );
+    payload = await verifyToken(token);
   } catch {
-    // Token inválido o expirado → tratamos como sin sesión
     return NextResponse.json(
       { user: null },
       {
@@ -60,4 +36,49 @@ export async function GET(req: NextRequest) {
       },
     );
   }
+
+  const account = await prisma.users.findUnique({
+    where: { id: payload.sub },
+    select: {
+      id: true,
+      email: true,
+      name: true,
+      picture_url: true,
+      role: true,
+      suspended_until: true,
+      deleted_at: true,
+    },
+  });
+
+  const isDeleted = !account || account.deleted_at !== null;
+  const isSuspended =
+    account?.suspended_until !== null &&
+    account?.suspended_until !== undefined &&
+    account.suspended_until > new Date();
+
+  if (isDeleted || isSuspended) {
+    return NextResponse.json(
+      { user: null },
+      {
+        status: 200,
+        headers: { "Cache-Control": "no-store" },
+      },
+    );
+  }
+
+  const user: SessionUser = {
+    id: account.id,
+    email: account.email,
+    name: account.name,
+    picture: account.picture_url ?? undefined,
+    role: account.role,
+  };
+
+  return NextResponse.json(
+    { user },
+    {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
 }

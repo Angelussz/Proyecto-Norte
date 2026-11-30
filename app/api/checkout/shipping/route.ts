@@ -42,6 +42,8 @@ export async function GET(req: NextRequest) {
       where: { id: userId },
       select: {
         email: true,
+        deleted_at: true,
+        suspended_until: true,
         addresses: {
           where: { is_default: true },
           take: 1,
@@ -59,6 +61,17 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(
         { error: "No se encontró tu usuario." },
         { status: 404, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    // Bloquear el acceso a datos de envío de usuarios suspendidos o eliminados.
+    const isDeleted = user.deleted_at !== null;
+    const isSuspended = user.suspended_until !== null && user.suspended_until > new Date();
+
+    if (isDeleted || isSuspended) {
+      return NextResponse.json(
+        { error: "Tu cuenta no está habilitada para consultar datos de envío." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
       );
     }
 

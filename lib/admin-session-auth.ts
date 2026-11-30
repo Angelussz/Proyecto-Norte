@@ -1,6 +1,6 @@
 import { verifyToken, SESSION_COOKIE_NAME } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
-import { AdminAuthError } from "@/lib/admin-auth";
+import { AdminAuthError } from "@/lib/admin-auth-error";
 
 export interface AdminSessionUser {
   id: string;

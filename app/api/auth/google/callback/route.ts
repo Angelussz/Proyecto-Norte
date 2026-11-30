@@ -96,8 +96,25 @@ export async function GET(req: NextRequest) {
         picture_url: googleUser.picture ?? null,
         role: isAdmin ? "ADMIN" : "CUSTOMER",
       },
-      select: { id: true, email: true, name: true, role: true, picture_url: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        role: true,
+        picture_url: true,
+        deleted_at: true,
+        suspended_until: true,
+      },
     });
+
+    // Bloquear el acceso a usuarios eliminados o con suspensión vigente.
+    const now = new Date();
+    const isDeleted = user.deleted_at !== null;
+    const isSuspended = user.suspended_until !== null && user.suspended_until > now;
+
+    if (isDeleted || isSuspended) {
+      return redirectToLoginClean(base);
+    }
 
     // ── 5. Crear JWT de sesión ────────────────────────────────────────────────
     const token = await signToken({

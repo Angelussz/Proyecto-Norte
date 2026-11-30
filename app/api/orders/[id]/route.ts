@@ -40,6 +40,32 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   try {
     const { id } = await params;
 
+    // Comprobar el estado actual de la cuenta en PostgreSQL.
+    const user = await prisma.users.findUnique({
+      where: { id: userId },
+      select: {
+        deleted_at: true,
+        suspended_until: true,
+      },
+    });
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "La cuenta no está disponible." },
+        { status: 401, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    const isDeleted = user.deleted_at !== null;
+    const isSuspended = user.suspended_until !== null && user.suspended_until > new Date();
+
+    if (isDeleted || isSuspended) {
+      return NextResponse.json(
+        { error: "Tu cuenta no está habilitada para consultar pedidos." },
+        { status: 403, headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
     const order = await prisma.orders.findUnique({
       where: { id },
       include: { items: true },

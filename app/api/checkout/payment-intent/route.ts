@@ -95,6 +95,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Bloquear compras de usuarios eliminados o con suspensión vigente.
+    const isDeleted = user.deleted_at !== null;
+    const isSuspended = user.suspended_until !== null && user.suspended_until > new Date();
+
+    if (isDeleted || isSuspended) {
+      return NextResponse.json(
+        { error: "Tu cuenta no está habilitada para realizar compras." },
+        { status: 403 },
+      );
+    }
+
     const address = await prisma.address.findFirst({
       where: {
         user_id: user.id,
